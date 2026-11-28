@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 1 ]]; then
+    printf 'Usage: ao3-to-kindle <story.html>\n' >&2
+    exit 2
+fi
+
+html_file=$1
+if [[ ! -f "$html_file" ]]; then
+    printf 'Error: HTML file not found: %s\n' "$html_file" >&2
+    exit 2
+fi
+
+script_path=$(readlink -f -- "${BASH_SOURCE[0]}")
+script_dir=$(dirname -- "$script_path")
+converter="$script_dir/html2epub.py"
+books_dir="$script_dir/Books"
+remote="root@10.0.0.213"
+remote_dir="/mnt/us/books/ao3"
+
+if [[ ! -f "$converter" ]]; then
+    printf 'Error: converter not found: %s\n' "$converter" >&2
+    exit 1
+fi
+
+mkdir -p -- "$books_dir"
+temp_dir=$(mktemp -d "$books_dir/.ao3-to-kindle.XXXXXX")
+trap 'rm -rf -- "$temp_dir"' EXIT
+
+python3 "$converter" "$html_file" -o "$temp_dir"
+
+shopt -s nullglob
+epubs=("$temp_dir"/*.epub)
+if [[ ${#epubs[@]} -ne 1 ]]; then
+    printf 'Error: expected exactly one EPUB from the input; found %d\n' "${#epubs[@]}" >&2
+    exit 1
+fi
+
+epub_name=$(basename -- "${epubs[0]}")
+epub_path="$books_dir/$epub_name"
+mv -- "${epubs[0]}" "$epub_path"
+
+scp -O -P 2222 "$epub_path" "$remote:$remote_dir/"
+printf 'Uploaded %s to %s:%s/\n' "$epub_name" "$remote" "$remote_dir"
