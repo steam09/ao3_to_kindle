@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -gt 2 ]]; then
+    printf 'Usage: send-to-kindle [file-or-folder [kindle-folder]]\n' >&2
+    exit 2
+fi
+
+remote="root@10.0.0.213"
+remote_dir_root="/mnt/us"
+
+if [[ $# -ge 1 ]]; then
+    source_path=$1
+elif ! read -r -p 'Path to the file or folder to send: ' source_path; then
+    printf 'Error: unable to read file or folder path\n' >&2
+    exit 2
+fi
+
+if [[ ! -f "$source_path" && ! -d "$source_path" ]]; then
+    printf 'Error: file or folder not found: %s\n' "$source_path" >&2
+    exit 2
+fi
+
+if [[ $# -eq 2 ]]; then
+    kindle_folder=$2
+elif ! read -r -p 'Kindle destination folder under /mnt/us [books]: ' kindle_folder; then
+    printf 'Error: unable to read Kindle destination folder\n' >&2
+    exit 2
+else
+    kindle_folder=${kindle_folder:-books}
+fi
+
+if [[ ! "$kindle_folder" =~ ^[A-Za-z0-9._/-]+$ ]] ||
+   [[ "$kindle_folder" == /* || "$kindle_folder" == "." || "$kindle_folder" == ".." ||
+      "$kindle_folder" == ./* || "$kindle_folder" == ../* ||
+      "$kindle_folder" == */./* || "$kindle_folder" == */../* ||
+      "$kindle_folder" == */. || "$kindle_folder" == */.. ]]; then
+    printf 'Error: destination must be a relative folder under /mnt/us using letters, numbers, ".", "_", "-", and "/"\n' >&2
+    exit 2
+fi
+
+remote_dir="$remote_dir_root/$kindle_folder"
+ssh -p 2222 "$remote" "mkdir -p -- '$remote_dir'"
+
+if [[ -d "$source_path" ]]; then
+    scp -O -r -P 2222 "$source_path" "$remote:$remote_dir/"
+else
+    scp -O -P 2222 "$source_path" "$remote:$remote_dir/"
+fi
+
+printf 'Uploaded %s to %s:%s/\n' "$source_path" "$remote" "$remote_dir"
